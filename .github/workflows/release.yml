@@ -1,0 +1,93 @@
+name: Release
+run-name: Release ${{ inputs.version }} from ${{ github.ref_name }}
+
+on:
+  workflow_dispatch:
+    inputs:
+      version:
+        description: New release tag (for example, v1.2.3)
+        required: true
+        type: string
+
+permissions:
+  contents: read
+
+env:
+  VERSION: ${{ inputs.version }}
+
+jobs:
+  package:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - name: Require master and a stable version
+        shell: bash
+        run: |
+          if [[ "$GITHUB_REF" != refs/heads/master ]]; then
+            echo "::error::Select the master branch to release."
+            exit 1
+          fi
+          if [[ ! "$VERSION" =~ ^v(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)$ ]]; then
+            echo "::error::Enter a version such as v1.2.3."
+            exit 1
+          fi
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Reject existing tags
+        run: |
+          tags=$(git ls-remote --tags origin "refs/tags/$VERSION")
+          if [[ -n "$tags" ]]; then
+            echo "::error::That tag already exists. Choose a new version."
+            exit 1
+          fi
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version-file: go.mod
+          cache: false
+      - name: Check, test and package all platforms
+        run: make fmt-check package
+      - name: Summarize files for review
+        run: |
+          {
+            echo "## Hooklens $VERSION"
+            echo "Commit $GITHUB_SHA"
+            echo
+            echo '    SHA-256'
+            sed 's/^/    /' dist/SHA256SUMS
+          } >> "$GITHUB_STEP_SUMMARY"
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: hooklens-${{ inputs.version }}
+          path: dist/
+          if-no-files-found: error
+          overwrite: true
+
+  publish:
+    needs: package
+    if: github.ref == 'refs/heads/master'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    environment: release
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: hooklens-${{ inputs.version }}
+          path: dist
+      - name: Verify release files
+        working-directory: dist
+        run: sha256sum --check --strict SHA256SUMS
+      - name: Tag the approved commit and publish the release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        working-directory: dist
+        run: |
+          # Creating a ref fails if another run claimed the tag during review.
+          gh api --method POST "repos/$GITHUB_REPOSITORY/git/refs" \
+            -f ref="refs/tags/$VERSION" -f sha="$GITHUB_SHA"
+          gh release create "$VERSION" --repo "$GITHUB_REPOSITORY" \
+            --verify-tag --generate-notes --title "Hooklens $VERSION" \
+            hooklens-darwin-amd64 hooklens-darwin-arm64 \
+            hooklens-linux-amd64 hooklens-linux-arm64 LICENSE SHA256SUMS
