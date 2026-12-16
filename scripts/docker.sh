@@ -23,7 +23,7 @@ remote() {
 case "$1" in
   docker-check) remote ':' ;;
   docker-build)
-    COPYFILE_DISABLE=1 tar --format=ustar -czf - LICENSE Dockerfile .dockerignore go.mod server/*.go ui/*.go ui/*.html ui/*.css ui/*.js |
+    COPYFILE_DISABLE=1 tar --format=ustar -czf - LICENSE Dockerfile .dockerignore go.mod server/*.go ui/*.go ui/*.html ui/*.css ui/*.js ui/*.svg |
       remote 'docker_local buildx build --builder default --load -t hooklens:latest -'
     ;;
   docker-run)

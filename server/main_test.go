@@ -84,7 +84,7 @@ func TestConcurrentEviction(t *testing.T) {
 
 func TestEmbeddedDashboard(t *testing.T) {
 	h := handler(t.TempDir())
-	for path, contentType := range map[string]string{"/": "text/html", "/app.js": "text/javascript", "/style.css": "text/css"} {
+	for path, contentType := range map[string]string{"/": "text/html", "/app.js": "text/javascript", "/style.css": "text/css", "/favicon.svg": "image/svg+xml"} {
 		w := call(h, "GET", path, "", "")
 		if w.Code != 200 || w.Body.Len() == 0 || !strings.HasPrefix(w.Header().Get("Content-Type"), contentType) {
 			t.Errorf("%s: status %d, content type %q, size %d", path, w.Code, w.Header().Get("Content-Type"), w.Body.Len())

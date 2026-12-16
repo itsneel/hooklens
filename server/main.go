@@ -150,7 +150,7 @@ func handler(dir string) http.Handler {
 	mux.HandleFunc("GET /api", s.inspect)
 	mux.HandleFunc("DELETE /api", s.inspect)
 	mux.HandleFunc("GET /api/{event}", s.inspect)
-	for _, name := range []string{"index.html", "style.css", "app.js"} {
+	for _, name := range []string{"index.html", "style.css", "app.js", "favicon.svg"} {
 		route := "/" + name
 		if name == "index.html" {
 			route = "/{$}"
