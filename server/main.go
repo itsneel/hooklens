@@ -22,20 +22,23 @@ type summary struct {
 	Method string
 	Time   time.Time
 	Size   int
+	Result string `json:"result,omitempty"`
 }
 
 type event struct {
 	summary
-	URL     string
-	Headers http.Header
-	Body    []byte
-	inbox   string
+	URL          string
+	Headers      http.Header
+	Body         []byte
+	Verification *verification `json:"verification,omitempty"`
+	inbox        string
 }
 
 type store struct {
-	dir    string
-	mu     sync.Mutex
-	events []*event
+	dir      string
+	mu       sync.Mutex
+	events   []*event
+	rejected []*event
 }
 
 func validID(s string) bool {
@@ -64,29 +67,48 @@ func (s *store) receive(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, "Authentication unavailable", 503)
 		return
 	}
-	if !p.accepts(r, body) {
+	now := time.Now().UTC()
+	e := &event{summary: summary{ID: rand.Text(), Method: r.Method, Time: now}, inbox: id}
+	if p.Mode == "hmac" {
+		e.Verification = p.Signing.verify(r.Header, body, p.Value, now)
+		e.Result = e.Verification.Result
+	} else if !p.accepts(r) {
 		http.Error(w, "Unauthorized", 401)
 		return
 	}
-	headers := r.Header.Clone()
-	switch p.Mode {
-	case "basic", "bearer":
-		headers.Set("Authorization", "[redacted]")
-	case "api-key":
-		headers.Set("X-API-Key", "[redacted]")
-	case "hmac":
-		headers.Set("X-Signature-256", "[redacted]")
+	rejected := e.Verification != nil && e.Result != "verified"
+	if !rejected {
+		e.URL, e.Body, e.Size = r.RequestURI, body, len(body)
+		headers := r.Header.Clone()
+		switch p.Mode {
+		case "basic", "bearer":
+			headers.Set("Authorization", "[redacted]")
+		case "api-key":
+			headers.Set("X-API-Key", "[redacted]")
+		case "hmac":
+			headers.Set(p.Signing.Header, "[redacted]")
+		}
+		headers.Set("Host", r.Host)
+		if r.ContentLength > 0 {
+			headers.Set("Content-Length", fmt.Sprint(r.ContentLength))
+		}
+		e.Headers = headers
 	}
-	headers.Set("Host", r.Host)
-	if r.ContentLength > 0 {
-		headers.Set("Content-Length", fmt.Sprint(r.ContentLength))
-	}
-	e := &event{summary: summary{rand.Text(), r.Method, time.Now().UTC(), len(body)}, URL: r.RequestURI, Headers: headers, Body: body, inbox: id}
 	s.mu.Lock()
 	// Authentication may have changed while checking the password.
 	if latest, err := s.readPolicy(id); err != nil || latest != p {
 		s.mu.Unlock()
 		http.Error(w, "Authentication changed, retry", 503)
+		return
+	}
+	if rejected {
+		// Separate, bounded diagnostics cannot evict accepted requests.
+		s.rejected = append(s.rejected, e)
+		if len(s.rejected) > 100 {
+			s.rejected = slices.Delete(s.rejected, 0, 1)
+		}
+		s.mu.Unlock()
+		http.Error(w, "Unauthorized", 401)
 		return
 	}
 	s.events = append(s.events, e)
@@ -107,6 +129,7 @@ func (s *store) inspect(w http.ResponseWriter, r *http.Request) {
 	w.Header().Set("Content-Type", "application/json")
 	s.mu.Lock()
 	if r.Method == "DELETE" {
+		s.rejected = slices.DeleteFunc(s.rejected, func(e *event) bool { return e.inbox == id })
 		s.events = slices.DeleteFunc(s.events, func(e *event) bool { return e.inbox == id })
 		s.mu.Unlock()
 		w.WriteHeader(204)
@@ -119,17 +142,21 @@ func (s *store) inspect(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	// Events are immutable after insertion. Encode the snapshot outside the lock.
-	list := []summary{}
 	var selected *event
-	for _, e := range slices.Backward(s.events) {
-		if e.inbox != id {
-			continue
+	collect := func(rows []*event) []summary {
+		list := []summary{}
+		for _, e := range slices.Backward(rows) {
+			if e.inbox != id {
+				continue
+			}
+			list = append(list, e.summary)
+			if e.ID == r.PathValue("event") {
+				selected = e
+			}
 		}
-		list = append(list, e.summary)
-		if e.ID == r.PathValue("event") {
-			selected = e
-		}
+		return list
 	}
+	list, rejected := collect(s.events), collect(s.rejected)
 	s.mu.Unlock()
 	if r.PathValue("event") != "" {
 		if selected == nil {
@@ -139,7 +166,7 @@ func (s *store) inspect(w http.ResponseWriter, r *http.Request) {
 		json.NewEncoder(w).Encode(selected)
 		return
 	}
-	json.NewEncoder(w).Encode(map[string]any{"endpoint": "/h/" + id, "events": list, "auth": p.Mode})
+	json.NewEncoder(w).Encode(map[string]any{"endpoint": "/h/" + id, "events": list, "rejected": rejected, "auth": p.Mode, "signing": p.Signing})
 }
 
 func handler(dir string) http.Handler {
@@ -150,7 +177,7 @@ func handler(dir string) http.Handler {
 	mux.HandleFunc("GET /api", s.inspect)
 	mux.HandleFunc("DELETE /api", s.inspect)
 	mux.HandleFunc("GET /api/{event}", s.inspect)
-	for _, name := range []string{"index.html", "style.css", "app.js", "favicon.svg"} {
+	for _, name := range []string{"index.html", "style.css", "app.js", "signing.js", "favicon.svg"} {
 		route := "/" + name
 		if name == "index.html" {
 			route = "/{$}"

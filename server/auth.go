@@ -15,9 +15,10 @@ import (
 )
 
 type policy struct {
-	Mode  string `json:"mode"`
-	Salt  string `json:"salt,omitempty"`
-	Value string `json:"value"`
+	Signing signing `json:"signing,omitzero"`
+	Mode    string  `json:"mode"`
+	Salt    string  `json:"salt,omitempty"`
+	Value   string  `json:"value"`
 }
 
 func inboxID(r *http.Request) string {
@@ -42,7 +43,7 @@ func basicDigest(user, password, salt string) string {
 	return hex.EncodeToString(key)
 }
 
-func (p policy) accepts(r *http.Request, body []byte) bool {
+func (p policy) accepts(r *http.Request) bool {
 	var got string
 	switch p.Mode {
 	case "none":
@@ -64,10 +65,6 @@ func (p policy) accepts(r *http.Request, body []byte) bool {
 			return false
 		}
 		got = digest(r.Header.Get("X-API-Key"))
-	case "hmac":
-		mac := hmac.New(sha256.New, []byte(p.Value))
-		mac.Write(body)
-		return len(r.Header.Values("X-Signature-256")) == 1 && hmac.Equal([]byte(r.Header.Get("X-Signature-256")), []byte("sha256="+hex.EncodeToString(mac.Sum(nil))))
 	default:
 		return false
 	}
@@ -90,7 +87,15 @@ func (s *store) readPolicy(id string) (policy, error) {
 		return p, err
 	}
 	switch p.Mode {
-	case "bearer", "api-key", "basic", "hmac":
+	case "hmac":
+		// Older policies signed only the raw body.
+		if p.Signing == (signing{}) {
+			p.Signing = bodySigning
+		}
+		if p.Value != "" && p.Signing.valid() {
+			return p, nil
+		}
+	case "bearer", "api-key", "basic":
 		if p.Value != "" {
 			return p, nil
 		}
@@ -129,7 +134,10 @@ func (s *store) configure(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, "Invalid key", 401)
 		return
 	}
-	var input struct{ Mode, Username, Secret string }
+	var input struct {
+		Mode, Username, Secret string
+		Signing                *signing
+	}
 	if json.NewDecoder(http.MaxBytesReader(w, r.Body, 8192)).Decode(&input) != nil {
 		http.Error(w, "Invalid settings", 400)
 		return
@@ -157,6 +165,14 @@ func (s *store) configure(w http.ResponseWriter, r *http.Request) {
 		}
 		p.Value = digest(input.Secret)
 	case "hmac":
+		p.Signing = bodySigning
+		if input.Signing != nil {
+			p.Signing = *input.Signing
+		}
+		if !p.Signing.valid() {
+			http.Error(w, "Check signed content, encoding, header names and timestamp tolerance", 400)
+			return
+		}
 		p.Value = input.Secret
 	default:
 		http.Error(w, "Unknown authentication method", 400)
