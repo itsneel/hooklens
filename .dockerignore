@@ -1,0 +1,7 @@
+*
+!go.mod
+!server/
+server/*
+!server/*.go
+!ui/
+!LICENSE

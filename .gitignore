@@ -1,0 +1,4 @@
+/dist/
+/hooklens
+.DS_Store
+/.make.local

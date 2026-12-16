@@ -1,0 +1,82 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Hooklens — Webhook inspector</title>
+<link rel="stylesheet" href="/style.css">
+<script defer src="/app.js"></script>
+</head>
+<body>
+<header>
+<strong><span class="mark"><i></i><i></i><i></i><i></i><i></i></span>Hooklens</strong>
+<button id="import" aria-label="Import JSON" title="Open a Hooklens JSON export"><svg viewBox="0 0 24 24"><path d="M12 15V3m-5 5 5-5 5 5M4 16v5h16v-5"/></svg><span>Import</span></button>
+<input type="file" id="file" hidden accept=".json,application/json">
+<button id="back" hidden>Back to live</button>
+<button id="export" aria-label="Export all requests as JSON" title="Export requests from all tabs as JSON"><svg viewBox="0 0 24 24"><path d="M12 3v12m-5-5 5 5 5-5M4 16v5h16v-5"/></svg><span>Export all</span></button>
+
+<button id="theme" aria-label="Switch theme">
+<svg class="moon" viewBox="0 0 24 24"><path d="M21 14A9.3 9.3 0 0 1 10 3a9.3 9.3 0 1 0 11 11Z"/></svg>
+<svg class="sun" viewBox="0 0 24 24"><circle cx="12" cy="12" r="4"/><path d="M12 2v2m0 16v2M2 12h2m16 0h2M5 5l1.5 1.5m11 11L19 19M5 19l1.5-1.5m11-11L19 5"/></svg>
+</button>
+</header>
+<main>
+<section class="address">
+<div class="strip">
+<nav id="hooks" aria-label="Webhook endpoints"></nav>
+<button id="add" aria-label="Add webhook" title="Add webhook">+</button>
+<button id="restore" hidden title="Reopen last closed tab" aria-label="Reopen last closed tab"><svg viewBox="0 0 24 24"><path d="M4 10a8 8 0 1 1 1 7M4 4v6h6"/></svg></button>
+</div>
+
+<div class="endpoint">
+<div class="heading"><label for="url">Webhook URL</label><span id="status">Connecting</span>
+<button id="auth" disabled><svg viewBox="0 0 24 24"><path d="M12 2 4 5v6q0 7 8 11 8-4 8-11V5Z"/><path d="m9 12 2 2 4-5"/></svg><span id="mode">No Auth</span><svg viewBox="0 0 24 24"><path d="m6 9 6 6 6-6"/></svg></button>
+</div>
+<div class="row">
+<input id="url" readonly placeholder="Connecting…">
+<button id="copy" class="primary" disabled><svg viewBox="0 0 24 24"><rect x="8" y="8" width="13" height="13" rx="2"/><path d="M15 5V3H3v12h2"/></svg>Copy URL</button>
+<button id="send" disabled><svg viewBox="0 0 24 24"><path d="m3 10 18-7-7 18-3-8Zm8 3L21 3"/></svg>Send test</button>
+</div>
+</div>
+</section>
+<section class="panel">
+<aside><div class="bar"><svg viewBox="0 0 24 24"><path d="M3 13 6 5h12l3 8v6H3Zm0 0h6l1 3h4l1-3h6"/></svg>Requests <span id="count">0</span><button id="clear" disabled><svg viewBox="0 0 24 24"><path d="M4 6h16M9 6V3h6v3M6 6l1 15h10l1-15M10 10v7m4-7v7"/></svg>Clear</button></div><div id="list"></div><p class="nothing">No requests yet</p></aside>
+<article>
+<div id="empty"><div class="pulse" aria-hidden="true"><svg viewBox="0 0 224 100"><g stroke-dasharray="3 5"><path d="M0 50h224M22 19h27q10 0 15 12t22 12h52q17 0 22-12t15-12h27M22 81h27q10 0 15-12t22-12h52q17 0 22 12t15 12h27"/></g><g fill="currentColor" stroke="none"><circle cx="18" cy="19" r="3"/><circle cx="206" cy="81" r="3"/><circle cx="174" cy="50" r="3"/><circle cx="50" cy="50" r="3"/></g></svg><div class="mark"><i></i><i></i><i></i><i></i><i></i></div></div><h1>Waiting for a webhook</h1><p>Send a request to your URL or try a test event.</p></div>
+<div id="detail" hidden>
+<div class="bar"><b id="method"></b><span id="time"></span></div>
+<code id="path"></code>
+<nav id="views"><button id="body" aria-pressed="true">Body</button><button id="headers">Headers</button><button id="query">Query</button><button id="raw">Raw</button></nav>
+<pre id="content"></pre>
+</div>
+</article>
+</section>
+<footer>In memory only · The server keeps the latest 100 requests across all inboxes.</footer>
+<div role="status" id="notice" hidden></div>
+</main>
+<dialog id="edit" aria-labelledby="editTitle">
+<form id="rename">
+<h2 id="editTitle">Rename tab</h2>
+<label>Tab name<input id="name" required maxlength="40" autocomplete="off"></label>
+
+<div class="actions"><button type="button" id="dismiss">Cancel</button><button class="primary">Save</button></div>
+</form>
+</dialog>
+<dialog id="settings">
+<form id="form">
+<h2 id="title">Endpoint authentication</h2>
+<label>Authentication<select id="type">
+<option value="none">No Auth</option>
+<option value="basic">Basic Auth</option>
+<option value="bearer">Bearer token</option>
+<option value="api-key">API key</option>
+<option value="hmac">HMAC-SHA256</option>
+</select></label>
+<p id="hint"></p>
+<label id="userField">Username<input id="user" autocomplete="off" maxlength="128" required pattern="[^:]+"></label>
+<label id="secretField"><span id="secretName"></span><input id="secret" type="password" autocomplete="off" maxlength="512" required></label>
+<p id="error" role="alert"></p>
+<div class="actions"><button type="button" id="cancel">Cancel</button><button class="primary" id="save">Save</button></div>
+</form>
+</dialog>
+</body></html>
