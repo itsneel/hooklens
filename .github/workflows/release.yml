@@ -71,7 +71,26 @@ jobs:
     environment: release
     permissions:
       contents: write
+      actions: read
     steps:
+      - name: Verify protected master and recorded owner approval
+        env:
+          GH_TOKEN: ${{ github.token }}
+          OWNER_ID: ${{ github.repository_owner_id }}
+        run: |
+          set -euo pipefail
+          if [[ "$GITHUB_REF" != refs/heads/master || "$GITHUB_REF_PROTECTED" != true ]]; then
+            echo "::error::Releases require protected master."
+            exit 1
+          fi
+          gh api "repos/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID/approvals" |
+            jq -e --arg owner "$OWNER_ID" '
+              any(.[]; .state == "approved" and (.user.id | tostring) == $owner
+                and any(.environments[]; .name == "release"))
+            ' >/dev/null || {
+              echo "::error::The repository owner must approve the release environment."
+              exit 1
+            }
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
           name: hooklens-${{ inputs.version }}

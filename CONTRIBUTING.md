@@ -19,11 +19,17 @@ Install Go using the version in `go.mod` and GNU Make. From a checkout, run `mak
 
 Leave local settings, inbox keys, captured requests and built binaries out of commits. Contributions use the project's [MIT license](LICENSE). Please follow the [code of conduct](CODE_OF_CONDUCT.md).
 
+## Branch protection
+
+Open a pull request from a topic branch. The [owner review ruleset](.github/rulesets/owner-review.json) covers `master` and `release`. It blocks direct pushes, force pushes and branch deletion. All files belong to [@itsneel](.github/CODEOWNERS) for review. New commits dismiss stale approvals.
+
+The owner can bypass review only when merging a pull request, including one they authored. Use squash or rebase. GitHub automatically deletes merged topic branches. Changes to the JSON file alone do not update the live GitHub ruleset.
+
 ## Publishing a release
 
 1. Open [Actions → Release](https://github.com/itsneel/hooklens/actions/workflows/release.yml) and choose **Run workflow**. Select the `master` branch and enter a new stable tag such as `v1.2.3`.
 2. Review the commit and SHA-256 checksums in the run summary. The package job builds and tests the Linux and macOS binaries for amd64 and arm64.
-3. The repository owner selects **Review deployments**, selects **release**, then chooses **Approve and deploy**. Publishing verifies the files, tags the reviewed commit and creates a GitHub release with generated notes, four binaries, the license and checksums.
+3. The repository owner selects **Review deployments**, selects **release**, then chooses **Approve and deploy**. Publishing checks that `master` is protected and that GitHub recorded the owner’s approval for this run. It then verifies the files, tags the reviewed commit and creates a GitHub release with generated notes, four binaries, the license and checksums.
 
 The approval gate is configured under **Settings → Environments → release**. Keep the owner as the sole required reviewer, allow self-review for owner-initiated runs, disable administrator bypass and restrict deployment to the `master` branch. These settings live in GitHub and must be configured separately in a new repository.
 
