@@ -6,7 +6,7 @@
 <title>Hooklens — Webhook inspector</title>
 <link rel="icon" type="image/svg+xml" href="/favicon.svg">
 <link rel="stylesheet" href="/style.css">
-<script defer src="/app.js"></script>
+<script type="module" src="/app.js"></script>
 </head>
 <body>
 <header>
@@ -45,10 +45,16 @@
 <article>
 <div id="empty"><div class="pulse" aria-hidden="true"><svg viewBox="0 0 224 100"><g stroke-dasharray="3 5"><path d="M0 50h224M22 19h27q10 0 15 12t22 12h52q17 0 22-12t15-12h27M22 81h27q10 0 15-12t22-12h52q17 0 22 12t15 12h27"/></g><g fill="currentColor" stroke="none"><circle cx="18" cy="19" r="3"/><circle cx="206" cy="81" r="3"/><circle cx="174" cy="50" r="3"/><circle cx="50" cy="50" r="3"/></g></svg><div class="mark"><i></i><i></i><i></i><i></i><i></i></div></div><h1>Waiting for a webhook</h1><p>Send a request to your URL or try a test event.</p></div>
 <div id="detail" hidden>
-<div class="bar"><b id="method"></b><span id="time"></span></div>
+<div class="bar"><b id="method"></b><span id="time"></span><button id="verdict" class="indicator" hidden></button></div>
 <code id="path"></code>
-<nav id="views"><button id="body" aria-pressed="true">Body</button><button id="headers">Headers</button><button id="query">Query</button><button id="raw">Raw</button></nav>
+<nav id="views"><button id="body" aria-pressed="true">Body</button><button id="headers">Headers</button><button id="query">Query</button><button id="raw">Raw</button><button id="signature" hidden>Signature</button></nav>
 <pre id="content"></pre>
+<div id="verification" hidden>
+<div id="result" role="status"><div><h3 id="resultTitle"></h3><p id="reason"></p></div></div>
+<dl id="facts"></dl>
+<div id="successInfo" class="sample"><h3>Signed content</h3><code id="signed" class="previewCode"></code></div>
+<div class="minibar"><p id="message"></p><button id="review">Review settings</button></div>
+</div>
 </div>
 </article>
 </section>
@@ -63,9 +69,11 @@
 <div class="actions"><button type="button" id="dismiss">Cancel</button><button class="primary">Save</button></div>
 </form>
 </dialog>
-<dialog id="settings">
-<form id="form">
-<h2 id="title">Endpoint authentication</h2>
+<dialog id="settings" aria-labelledby="title">
+<form id="form" autocomplete="off">
+<div class="cap"><h2 id="title">Endpoint authentication</h2><button type="button" class="x" id="exit" aria-label="Close"><svg viewBox="0 0 24 24"><path d="m6 6 12 12M6 18 18 6"/></svg></button></div>
+<div class="fields">
+<div class="two">
 <label>Authentication<select id="type">
 <option value="none">No Auth</option>
 <option value="basic">Basic Auth</option>
@@ -73,11 +81,34 @@
 <option value="api-key">API key</option>
 <option value="hmac">HMAC-SHA256</option>
 </select></label>
+<label id="presets" hidden>Verification preset<select id="preset"><option value="generic">Hooklens default</option><option value="runloom">Runloom</option><option value="custom">Custom</option></select></label>
+</div>
 <p id="hint"></p>
 <label id="userField">Username<input id="user" autocomplete="off" maxlength="128" required pattern="[^:]+"></label>
 <label id="secretField"><span id="secretName"></span><input id="secret" type="password" autocomplete="off" maxlength="512" required></label>
+<fieldset id="signing" hidden disabled>
+<div class="two" id="modeFields">
+<label>Signed content<select id="contentMode"><option value="id_timestamp_body">Event ID + timestamp + body</option><option value="timestamp_body">Timestamp + body</option><option value="body">Body only</option></select></label>
+<label>Signature encoding<select id="encoding"><option value="hex">Hex</option><option value="base64">Base64</option></select></label>
+<label>Signature header<input id="signatureHeader" spellcheck="false" maxlength="100" required pattern="[a-zA-Z0-9\-]+" value="Webhook-Signature"></label>
+<label>Signature prefix<input id="prefix" spellcheck="false" maxlength="32" placeholder="No prefix" value="sha256="></label>
+</div>
+<details id="meta">
+<summary><svg viewBox="0 0 24 24"><path d="m9 5 7 7-7 7"/></svg><span id="summary">Event ID and timestamp</span><span id="window"></span></summary>
+<div class="two">
+<label id="eventLabel">Event ID header<input id="eventHeader" spellcheck="false" required pattern="[a-zA-Z0-9\-]+" maxlength="100" value="Webhook-Id"></label>
+<label>Timestamp header<input id="timeHeader" spellcheck="false" required pattern="[a-zA-Z0-9\-]+" maxlength="100" value="Webhook-Timestamp"></label>
+</div>
+<label class="tolerance">Timestamp tolerance <span><input type="number" id="tolerance" min="1" max="60" value="5" required> minutes</span></label>
+</details>
+<div class="sample" aria-live="polite">
+<h3>What Hooklens verifies</h3>
+<code id="example"></code><code id="exampleSig"></code>
+<p id="rule"></p>
+</div></fieldset>
+</div>
 <p id="error" role="alert"></p>
-<div class="actions"><button type="button" id="cancel">Cancel</button><button class="primary" id="save">Save</button></div>
-</form>
-</dialog>
+<div class="actions"><button id="cancel" type="button">Cancel</button><button id="save" class="primary">Save</button></div>
+</form></dialog>
+
 </body></html>

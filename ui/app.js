@@ -1,3 +1,5 @@
+import {preset, readSigning, setupSigning, showVerification, statusIcon, testHeaders} from './signing.js';
+
 const el = id => document.getElementById(id);
 const newKey = () => Array.from(crypto.getRandomValues(new Uint8Array(16)),
   byte => byte.toString(16).padStart(2, '0')).join('');
@@ -8,9 +10,9 @@ let key = keys.includes(localStorage.activeHook) ? localStorage.activeHook : fir
 let names = Object.fromEntries(keys.map((id, i) => [id, 'Hook ' + (i + 1)]));
 Object.assign(names, JSON.parse(localStorage.hookNames || '{}'));
 let archive, live;
-let mode, current, selected, previous, timer;
+let mode, signing, current, selected, previous, timer;
 let tab = 'body';
-const tabs = ['body', 'headers', 'query', 'raw'];
+const tabs = ['body', 'headers', 'query', 'raw', 'signature'];
 
 function notify(message) {
   clearTimeout(timer);
@@ -26,8 +28,22 @@ async function api(path = '', method = 'GET', data, inboxKey = key) {
 }
 
 function show() {
-  for (const id of tabs) el(id).setAttribute('aria-pressed', id === tab);
+  if (!current) return;
+  const rejected = current.verification && current.result !== 'verified';
+  if (rejected) tab = 'signature';
+  if (!current.verification && tab === 'signature') tab = 'body';
+  for (const id of tabs) {
+    el(id).setAttribute('aria-pressed', id === tab);
+    el(id).disabled = !!rejected && id !== 'signature';
+  }
+  el('verification').hidden = tab !== 'signature';
+  el('content').hidden = tab === 'signature';
   let output = current.text ?? new TextDecoder().decode(Uint8Array.from(atob(current.Body || ''), c => c.charCodeAt(0)));
+  showVerification(current,output);
+  if (tab === 'signature') {
+    el('content').replaceChildren();
+    return;
+  }
   if (tab === 'body') {
     try {
       output = JSON.stringify(JSON.parse(output), null, 2);
@@ -73,8 +89,8 @@ async function select(id) {
     if (id !== selected) return;
     current = event;
     el('method').textContent = event.Method;
-    el('time').textContent = new Date(event.Time).toLocaleString() + ' · ' + event.Size + ' B';
-    el('path').textContent = event.URL;
+    el('time').textContent = new Date(event.Time).toLocaleString() + (event.URL ? ' · ' + event.Size + ' B' : '');
+    el('path').textContent = event.URL || new URL(el('url').value, location.origin).pathname;
     el('detail').hidden = false;
     show();
   } catch {
@@ -97,15 +113,17 @@ async function refresh() {
     })));
   }
   try {
-    const {endpoint, events, auth} = await api();
+    const {endpoint, events, rejected = [], auth, signing: options} = await api();
     if (version !== revision) return;
     mode = auth;
+    signing = mode === 'hmac' ? options : undefined;
     el('mode').textContent = el('type').querySelector('option[value="' + mode + '"]').textContent;
+    if (signing) el('mode').textContent += ' · ' + preset(signing);
     el('auth').disabled = false;
     el('status').textContent = 'Listening';
     el('url').value = location.origin + endpoint;
     el('copy').disabled = el('send').disabled = false;
-    renderEvents(events);
+    renderEvents([...events, ...rejected].sort((a,b) => Date.parse(b.Time) - Date.parse(a.Time)));
   } catch {
     if (version === revision) el('status').textContent = 'Reconnecting';
   }
@@ -123,8 +141,12 @@ function renderEvents(events) {
     const method = document.createElement('b');
     method.textContent = event.Method;
     const size = document.createElement('span');
-    size.textContent = event.Size + ' B';
+    size.textContent = event.result && event.result !== 'verified' ? '401' : event.Size + ' B';
     button.append(method, new Date(event.Time).toLocaleTimeString(), size);
+    if (event.result) {
+      button.append(statusIcon(event.result));
+      button.title = event.result === 'verified' ? 'Signature verified' : 'Signature rejected';
+    }
     button.onclick = () => select(event.ID);
     return button;
   }));
@@ -132,6 +154,8 @@ function renderEvents(events) {
 }
 
 for (const id of tabs) el(id).onclick = () => { tab = id; show(); };
+el('verdict').onclick = () => { tab = 'signature'; show(); };
+el('review').onclick = () => settings();
 el('copy').onclick = async () => {
   try {
     await navigator.clipboard.writeText(el('url').value);
@@ -165,7 +189,7 @@ el('theme').onclick = () => {
 function activate(next) {
   key = next;
   if (!archive) localStorage.activeHook = key;
-  current = selected = previous = mode = undefined;
+  current = selected = previous = mode = signing = undefined;
   el('status').textContent = 'Connecting';
   el('mode').textContent = '…';
   el('count').textContent = '0';
@@ -294,6 +318,7 @@ function fields() {
   el('secretField').hidden = el('secret').disabled = type === 'none';
   el('secret').value = el('user').value = el('error').textContent = '';
   [el('secretName').textContent, el('hint').textContent] = methods[type];
+  setupSigning(type === 'hmac',signing,testing);
 }
 function settings(test = false) {
   testing = test;
@@ -303,16 +328,18 @@ function settings(test = false) {
   el('save').textContent = test ? 'Send test' : 'Save';
   fields();
   el('settings').showModal();
+  el('settings').querySelector('.fields').scrollTop = 0;
 }
 el('auth').onclick = () => settings();
 el('type').onchange = fields;
-el('cancel').onclick = () => el('settings').close();
+el('exit').onclick = el('cancel').onclick = () => el('settings').close();
 el('settings').onclose = () => el('form').reset();
 el('settings').oncancel = event => { if (el('save').disabled) event.preventDefault(); };
 el('form').onsubmit = async event => {
   event.preventDefault();
   const data = {mode:el('type').value, username:el('user').value, secret:el('secret').value};
-  el('save').disabled = el('cancel').disabled = true;
+  if (data.mode === 'hmac') data.signing = readSigning();
+  el('save').disabled = el('cancel').disabled = el('exit').disabled = true;
   try {
     if (testing) await sendTest(data);
     else {
@@ -325,25 +352,19 @@ el('form').onsubmit = async event => {
   } catch (error) {
     el('error').textContent = error.message;
   } finally {
-    el('save').disabled = el('cancel').disabled = false;
+    el('save').disabled = el('cancel').disabled = el('exit').disabled = false;
   }
 };
 
-async function sendTest({mode, username, secret}) {
+async function sendTest({mode, username, secret, signing: options}) {
   const target = key;
   const url = el('url').value;
   const headers = {'Content-Type':'application/json'};
   const body = JSON.stringify({event:'order.created', order:{id:'HL-2048', total:49, currency:'USD'}});
-  const bytes = text => new TextEncoder().encode(text);
   if (mode === 'basic') headers.Authorization = 'Basic ' + btoa(String.fromCharCode(...bytes(username + ':' + secret)));
   if (mode === 'bearer') headers.Authorization = 'Bearer ' + secret;
   if (mode === 'api-key') headers['X-API-Key'] = secret;
-  if (mode === 'hmac') {
-    if (!crypto.subtle) throw Error('HMAC tests require HTTPS or localhost.');
-    const signingKey = await crypto.subtle.importKey('raw', bytes(secret), {name:'HMAC',hash:'SHA-256'}, false, ['sign']);
-    const mac = await crypto.subtle.sign('HMAC', signingKey, bytes(body));
-    headers['X-Signature-256'] = 'sha256=' + Array.from(new Uint8Array(mac), b => b.toString(16).padStart(2,'0')).join('');
-  }
+  if (mode === 'hmac') Object.assign(headers, await testHeaders(options, secret, body));
   const response = await fetch(url + '?source=hooklens', {method:'POST', headers, body, redirect:'error'});
   if (response.status === 401) {
     credentials.delete(target);
@@ -358,7 +379,7 @@ async function sendTest({mode, username, secret}) {
 el('send').onclick = async () => {
   const data = credentials.get(key);
   if (mode !== 'none' && data?.mode !== mode) return settings(true);
-  try { await sendTest(mode === 'none' ? {mode} : data); }
+  try { await sendTest(mode === 'none' ? {mode} : {...data,signing}); }
   catch (error) { notify(error.message); }
 };
 // Imported data is read-only. Use local indices for selection, never imported

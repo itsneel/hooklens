@@ -39,9 +39,25 @@ Click **No Auth** above the URL to configure the selected endpoint. New and exis
 | Basic Auth | HTTP Basic username and password |
 | Bearer token | `Authorization: Bearer <token>` |
 | API key | `X-API-Key: <key>` |
-| HMAC-SHA256 | `X-Signature-256: sha256=<lowercase hex>` computed over the exact body bytes with the UTF-8 signing secret |
+| HMAC-SHA256 | The configured signature header. The Hooklens default uses `X-Signature-256: sha256=<lowercase hex>` over the exact body bytes. |
 
-Use long, random credentials and HTTPS outside localhost. Invalid credentials return 401 and the request is discarded. Hooklens redacts the configured authentication header in captured requests. HMAC verifies the body only and does not prevent replay. **Send test** remembers credentials in page memory and prompts again after a reload. Browser signing requires HTTPS or localhost.
+Use long, random credentials and HTTPS outside localhost. Invalid credentials return HTTP 401. Hooklens redacts the configured authentication header in captured requests. **Send test** makes a real request to this inbox using the selected settings. The browser remembers the credentials in page memory and prompts again after a reload. Browser signing requires HTTPS or localhost.
+
+### Verify signed webhooks
+
+Choose **HMAC-SHA256**, select a **Verification preset**, enter the signing secret and save. Existing HMAC inboxes retain their original body-only verification.
+
+| Preset | Signed content | Header and value |
+| --- | --- | --- |
+| Hooklens default | Raw body | `X-Signature-256: sha256=<hex>` |
+| Runloom | Event ID, timestamp and raw body joined by periods | `Webhook-Signature: sha256=<hex>` |
+| Custom | Body only, timestamp and body, or all three fields | Choose the header, optional prefix and Hex or Base64 encoding |
+
+1. To test [Runloom](https://github.com/itsneel/runloom), create an outgoing destination with the Hooklens URL. The **Runloom** preset matches the configurable Hex defaults in [Runloom PR #200](https://github.com/itsneel/runloom/pull/200). Paste the complete signing key, including `whsec_`, as UTF-8 text. For a destination configured with **Use Hooklens defaults**, select **Hooklens default** here. Older Standard Webhooks signatures use a decoded key and a different format.
+2. Expand **Event ID and timestamp** to change the header names or timestamp tolerance. The preset reads `Webhook-Id` and `Webhook-Timestamp` in Unix seconds. The default window is five minutes in either direction, configurable from 1 to 60 minutes. Hooklens checks the exact request bytes and accepts one signature per request. Requests inside the window can be repeated. Body-only verification has no timestamp check.
+3. Use **Send test event** in Runloom Studio and open the request’s **Signature** tab in Hooklens. Check the verified content or the rejection reason. For a mismatch, compare the signing key, content, encoding, prefix and header names. The example in settings uses a fixed sample key.
+
+Rejected HMAC attempts return a generic HTTP 401. Only the inbox inspector can see the reason. A separate in-memory list holds up to 100 rejection summaries across all inboxes, including time, method and expected verification settings. Hooklens discards rejected bodies, URLs, header values and submitted signatures. **Clear** removes both lists for the selected inbox. **Export all** includes accepted requests only.
 
 ## Docker
 
